@@ -1,0 +1,8 @@
+{
+  "kind": "cpi_release",
+  "key": "USDL-25-0332",
+  "url": "https://www.bls.gov/news.release/archives/cpi_03122025.htm",
+  "seen": "2026-12-07T19:18:34.720+00:00",
+  "body": "{\"period\": \"FEBRUARY 2025\", \"pct\": 0.2, \"release\": \"USDL-25-0332\", \"published\": \"2025-03-12T08:30:00-04:00\"}",
+  "representation": "extracted headline CPI-U seasonally adjusted monthly percent and official embargo timestamp"
+}

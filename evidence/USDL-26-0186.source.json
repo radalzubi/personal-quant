@@ -1,0 +1,8 @@
+{
+  "kind": "cpi_release",
+  "key": "USDL-26-0186",
+  "url": "https://www.bls.gov/news.release/archives/cpi_02132026.htm",
+  "seen": "2026-12-07T20:57:28.026280+00:00",
+  "body": "{\"period\": \"JANUARY 2026\", \"pct\": 0.2, \"release\": \"USDL-26-0186\", \"published\": \"2026-02-13T08:30:00-05:00\", \"interval_months\": 1, \"reissued_for_unrelated_component\": false}",
+  "representation": "Selected BLS monthly headline and embargo time from archived release; interval and reissue flags retained"
+}

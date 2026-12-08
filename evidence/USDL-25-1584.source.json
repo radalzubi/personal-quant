@@ -1,0 +1,8 @@
+{
+  "kind": "cpi_nonmonthly",
+  "key": "USDL-25-1584",
+  "url": "https://www.bls.gov/news.release/archives/cpi_12182025.htm",
+  "seen": "2026-12-07T20:57:28.026437+00:00",
+  "body": "{\"period\": \"NOVEMBER 2025\", \"pct\": 0.2, \"release\": \"USDL-25-1584\", \"published\": \"2025-12-18T08:30:00-05:00\", \"interval_months\": 2, \"reissued_for_unrelated_component\": false}",
+  "representation": "Selected BLS monthly headline and embargo time from archived release; interval and reissue flags retained"
+}

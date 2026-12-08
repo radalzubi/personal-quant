@@ -1,0 +1,8 @@
+{
+  "kind": "cpi_release",
+  "key": "USDL-24-1864",
+  "url": "https://www.bls.gov/news.release/archives/cpi_09112024.htm",
+  "seen": "2026-12-07T20:57:28.027045+00:00",
+  "body": "{\"period\": \"AUGUST 2024\", \"pct\": 0.2, \"release\": \"USDL-24-1864\", \"published\": \"2024-09-11T08:30:00-04:00\", \"interval_months\": 1, \"reissued_for_unrelated_component\": false}",
+  "representation": "Selected BLS monthly headline and embargo time from archived release; interval and reissue flags retained"
+}

@@ -1,0 +1,8 @@
+{
+  "kind": "cpi_release",
+  "key": "USDL-25-1502",
+  "url": "https://www.bls.gov/news.release/archives/cpi_10242025.htm",
+  "seen": "2026-12-07T20:57:28.026526+00:00",
+  "body": "{\"period\": \"SEPTEMBER 2025\", \"pct\": 0.3, \"release\": \"USDL-25-1502\", \"published\": \"2025-10-24T08:30:00-04:00\", \"interval_months\": 1, \"reissued_for_unrelated_component\": false}",
+  "representation": "Selected BLS monthly headline and embargo time from archived release; interval and reissue flags retained"
+}

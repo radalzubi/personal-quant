@@ -1,0 +1,130 @@
+import argparse
+import fcntl
+import json
+import os
+import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from .store import connect, now, instant, check
+from .collect import seed, Collector
+from .research import run
+from .dashboard import html
+
+
+from .http_ui import serve
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "command",
+        choices=[
+            "replay",
+            "collect",
+            "discover",
+            "dashboard",
+            "serve",
+            "desk",
+            "verify",
+            "stop",
+            "status",
+            "score",
+        ],
+    )
+    default = (
+        Path(
+            os.environ.get(
+                "PQ_HOME", Path.home() / "Library/Application Support/PersonalQuant"
+            )
+        )
+        / "research.sqlite"
+    )
+    parser.add_argument("--db", type=Path, default=default)
+    parser.add_argument("--as-of")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--port", type=int, default=8767)
+    parser.add_argument("--open", action="store_true")
+    args = parser.parse_args()
+    db = connect(args.db)
+    if args.command in ("collect", "replay", "dashboard", "serve", "desk", "score"):
+        lock = (args.db.parent / "research.lock").open("a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        seed(db)
+        if args.command == "collect":
+            collector = Collector(db, os.environ.get("PQ_SEC_CONTACT"), os.environ.get("PQ_COLLECTION_JOB"))
+            print(json.dumps(collector.run(), indent=2))
+        clock = (
+            instant(args.as_of)
+            if args.as_of
+            else db.execute("SELECT max(seen) FROM receipt").fetchone()[0]
+        )
+        if args.command == "collect":
+            clock = now()
+        results = run(db, clock)
+        if args.command == "collect":
+            from .forward import submit_experiments
+
+            submit_experiments(db, results, clock, collector.captured_receipts)
+        from .validation import score
+
+        score(db, clock)
+        from .macro_score import score as score_cpi
+
+        score_cpi(db, clock)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+    if args.command == "discover":
+        from .discovery import audit
+
+        print(json.dumps(audit(db), indent=2))
+    elif args.command == "desk":
+        import errno, urllib.request
+
+        origin = "http://127.0.0.1:" + str(args.port)
+        # Bind first. Reuse only a verified Personal Quant instance.
+        try:
+            serve(db, args.port, args.open)
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                try:
+                    with urllib.request.build_opener(
+                        urllib.request.ProxyHandler({})
+                    ).open(origin + "/identity", timeout=1) as r:
+                        identity = r.read(32)
+                except OSError:
+                    identity = b""
+                if identity == b"PersonalQuant/2":
+                    if args.open:
+                        webbrowser.open(origin)
+                    return
+            if exc.errno not in (errno.EPERM, errno.EACCES, errno.EADDRINUSE):
+                raise
+            target = args.db.parent / "Dashboard.html"
+            target.write_text(html(db))
+            print(
+                "Interactive listener unavailable:",
+                exc,
+                ". Saved offline dashboard at",
+                target,
+            )
+            if args.open:
+                webbrowser.open(target.resolve().as_uri())
+    elif args.command == "serve":
+        serve(db, args.port, args.open)
+    elif args.command == "stop":
+        db.execute("UPDATE config SET value='1' WHERE name='stop'")
+    elif args.command == "dashboard":
+        target = args.out or args.db.parent / "Dashboard.html"
+        target.write_text(html(db))
+        print(target)
+    elif args.command == "verify":
+        check(db)
+        print("SQLite integrity, foreign keys and content hashes verified.")
+    else:
+        for table in ("receipt", "attempt", "decision", "paper_order", "journal"):
+            print(table, db.execute("SELECT count(*) FROM " + table).fetchone()[0])
+    db.close()
+
+
+if __name__ == "__main__":
+    main()

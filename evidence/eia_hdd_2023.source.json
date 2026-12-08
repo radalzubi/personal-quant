@@ -1,0 +1,8 @@
+{
+  "kind": "energy_observation",
+  "key": "eia_hdd_2023",
+  "url": "https://www.eia.gov/totalenergy/data/monthly/pdf/sec1_24.pdf#page=1",
+  "representation": "Earlier Table 1.11 edition; US column for calendar 2023. Retrospective rendered table.",
+  "seen": "2026-12-07T21:36:05.671Z",
+  "body": "{\"months\":{\"2023-01\":715,\"2023-02\":621,\"2023-03\":585,\"2023-04\":297,\"2023-05\":145,\"2023-06\":43,\"2023-07\":5,\"2023-08\":10,\"2023-09\":46,\"2023-10\":207,\"2023-11\":505,\"2023-12\":624},\"unit\":\"US population-weighted heating degree days\"}"
+}

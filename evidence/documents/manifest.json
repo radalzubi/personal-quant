@@ -1,0 +1,72 @@
+[
+  {
+    "filename": "GLOBALTEMPERATURE.pdf",
+    "key": "GLOBALTEMPERATURE",
+    "url": "https://assets.kalshi.com/contract_terms/GLOBALTEMPERATURE.pdf",
+    "sha256": "7d0bc031326bf6adcf0e5b50757a9f56c4e30bf21d84e331906869d39411c5a7",
+    "seen": "2026-12-07T19:21:23.092+00:00"
+  },
+  {
+    "filename": "kalshi-fee-schedule.pdf",
+    "key": "general",
+    "url": "https://kalshi.com/docs/kalshi-fee-schedule.pdf",
+    "sha256": "c326a69f596a11e8f8be2620402d39a8d4823920c21cc97c93a114d862699601",
+    "seen": "2026-12-07T19:21:23.092+00:00"
+  },
+  {
+    "filename": "CPI.pdf",
+    "key": "CPI",
+    "url": "https://assets.kalshi.com/contract_terms/CPI.pdf",
+    "sha256": "2cdb3a94c1419e18d0652c47133dd82284a2c153366a7603c03ac0370daf57e6",
+    "seen": "2026-12-07T21:21:52.891Z"
+  },
+  {
+    "filename": "TSAW.pdf",
+    "key": "TSAW",
+    "url": "https://assets.kalshi.com/contract_terms/TSAW.pdf",
+    "sha256": "8c2e9db077caf37fd3ede9c63ce97967f1dfcbb3d2025b2f374eacae46869426",
+    "seen": "2026-12-07T21:21:52.891Z"
+  },
+  {
+    "filename": "PAYROLLS.pdf",
+    "key": "PAYROLLS",
+    "url": "https://assets.kalshi.com/contract_terms/PAYROLLS.pdf",
+    "sha256": "39b74218567924bd8ba5a05e94c8d12755be63e1c4f515c34a1dfae265912ac8",
+    "seen": "2026-12-07T21:21:53.069Z"
+  },
+  {
+    "filename": "ECONSTAT.pdf",
+    "key": "ECONSTAT",
+    "url": "https://assets.kalshi.com/contract_terms/ECONSTAT.pdf",
+    "sha256": "4713a5c55ef2e13fa1cfdd3ac15cc2ea8aa472db67c70a6f0377ef225970255f",
+    "seen": "2026-12-07T21:21:53.343Z"
+  },
+  {
+    "filename": "SLATECOUNT.pdf",
+    "key": "SLATECOUNT",
+    "url": "https://assets.kalshi.com/contract_terms/SLATECOUNT.pdf",
+    "sha256": "bf3902e2effa6b05f5afb0e197997c58beb67612fabf445419d2e273a64efdcd",
+    "seen": "2026-12-07T21:21:53.480Z"
+  },
+  {
+    "filename": "CRICKETMATCHWIN.pdf",
+    "key": "CRICKETMATCHWIN",
+    "url": "https://assets.kalshi.com/contract_terms/CRICKETMATCHWIN.pdf",
+    "sha256": "3848b223ddc70e9abe61bc498f2bbd35cccd865b4695198e00dc952097774467",
+    "seen": "2026-12-07T21:21:53.698Z"
+  },
+  {
+    "filename": "FOOTBALLGAMEWIN.pdf",
+    "key": "FOOTBALLGAMEWIN",
+    "url": "https://assets.kalshi.com/contract_terms/FOOTBALLGAMEWIN.pdf",
+    "sha256": "57b57e1ad96466e413e9274c0d2598225997e35d71262eb63c4ae13858b81d38",
+    "seen": "2026-12-07T21:21:53.813Z"
+  },
+  {
+    "filename": "TENNISMATCHWINNER.pdf",
+    "key": "TENNISMATCHWINNER",
+    "url": "https://assets.kalshi.com/contract_terms/TENNISMATCHWINNER.pdf",
+    "sha256": "2cb8088c04b52c20ee38d1e6508bf7e5955a16bdbad3a8bd50534c992bc0902c",
+    "seen": "2026-12-07T21:21:53.932Z"
+  }
+]

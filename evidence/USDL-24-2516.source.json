@@ -1,0 +1,8 @@
+{
+  "kind": "cpi_release",
+  "key": "USDL-24-2516",
+  "url": "https://www.bls.gov/news.release/archives/cpi_12112024.htm",
+  "seen": "2026-12-07T20:57:28.026602+00:00",
+  "body": "{\"period\": \"NOVEMBER 2024\", \"pct\": 0.3, \"release\": \"USDL-24-2516\", \"published\": \"2024-12-11T08:30:00-05:00\", \"interval_months\": 1, \"reissued_for_unrelated_component\": false}",
+  "representation": "Selected BLS monthly headline and embargo time from archived release; interval and reissue flags retained"
+}

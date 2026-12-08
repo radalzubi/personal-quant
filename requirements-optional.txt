@@ -1,0 +1,4 @@
+# Verified native packages on the development Mac. Core dependencies are all in Python 3.14.3.
+duckdb==1.5.2
+polars==1.40.1
+cryptography==46.0.7

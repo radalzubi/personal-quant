@@ -1,0 +1,8 @@
+{
+  "kind": "cpi_release",
+  "key": "USDL-26-1496",
+  "url": "https://www.bls.gov/news.release/archives/cpi_09112026.htm",
+  "seen": "2026-12-07T20:57:28.025528+00:00",
+  "body": "{\"period\": \"AUGUST 2026\", \"pct\": 0.4, \"release\": \"USDL-26-1496\", \"published\": \"2026-09-11T08:30:00-04:00\", \"interval_months\": 1, \"reissued_for_unrelated_component\": false}",
+  "representation": "Selected BLS monthly headline and embargo time from archived release; interval and reissue flags retained"
+}
