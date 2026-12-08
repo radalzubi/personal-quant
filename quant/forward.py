@@ -29,6 +29,22 @@ def assess(db, aid, forecast, rows, checked, captured_receipts=()):
 
 def submit_experiments(db, forecasts, clock, captured_receipts=()):
     rows = evidence(db, clock)
+    from .paper import remaining_terms
+    from .store import atomic
+    old_orders = db.execute("SELECT id FROM paper_order WHERE state IN ('open','partial')").fetchall()
+    for pending in old_orders:
+        checked = now()
+        current = evidence(db,checked)
+        with atomic(db):
+            order = db.execute("SELECT * FROM paper_order WHERE id=?",(pending["id"],)).fetchone()
+            if order["state"] not in ("open","partial") or not remaining_terms(db,order,checked,current):
+                continue
+        book = current.get(("book",order["market"]))
+        if book and book["id"] in captured_receipts and fresh(book["seen"],checked,30):
+            try:
+                match(db,order["id"],book,checked)
+            except ValueError as exc:
+                db.execute("INSERT INTO incident VALUES(?,?,?)",(checked,"pending paper order",str(exc)[:180]))
     for aid, f in forecasts:
         checked = now()
         book, reasons = assess(db, aid, f, rows, checked, captured_receipts)

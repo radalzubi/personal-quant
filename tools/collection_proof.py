@@ -24,7 +24,7 @@ def prove(path):
     rounds=[]
     for i in range(2):
         db=connect(path)
-        jobs.enqueue(db,"refresh",f"proof/{i}")
+        jobs.enqueue(db,"refresh",f"manual/books/proof/{i}")
         before=db.execute("select max(rowid) from receipt").fetchone()[0]
         db.close()
         result=jobs.execute(path)

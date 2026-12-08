@@ -165,7 +165,9 @@ def evaluate(db, clock, rows):
         )
         review = rows.get(("macro_review", name))
         signed = unpack(review) if review else {}
-        reasons = list(event_risks)
+        from .event_fees import terms
+        version, _, authority, fee_risks = terms(rows,name,m["event_ticker"],clock)
+        reasons = list(dict.fromkeys(event_risks + fee_risks))
         if (
             signed.get("binding") != binding
             or signed.get("model_hash") != digest(canonical(args))
@@ -213,7 +215,7 @@ def evaluate(db, clock, rows):
             reasons.append("model probability does not cover purchase cost")
         ids = rs + [series, fees, r, book] + ([rules] if rules else [])
         ids.extend(z for z in (review, docs) if z)
-        ids.extend(fee_refs)
+        ids.extend(fee_refs + authority)
         outcome = dict(
             state="insufficient",
             series="KXCPI",
@@ -234,6 +236,7 @@ def evaluate(db, clock, rows):
             quote_seen=book["seen"],
             rule=m["rules_primary"],
             event_fee_override=override,
+            fee_version=version,
             override=m["rules_secondary"],
             rule_hash=binding,
             forecast_mean_pp=point,

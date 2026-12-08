@@ -12,6 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from quant.store import instant, now
+from quant.operator_config import settings
 
 
 def most_recent_sleep(lines):
@@ -56,7 +57,7 @@ def verify(db, pair):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", type=Path, default=Path(os.environ.get("PQ_HOME", Path.home()/"Library/Application Support/PersonalQuant")) / "research.sqlite")
+    parser.add_argument("--db", type=Path, default=settings().database)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     result = {"at": now(), "status": "unverified"}

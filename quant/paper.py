@@ -78,7 +78,7 @@ def gate(db, market, event, book, clock, findings):
     if findings:
         raise ValueError("critical veto: " + "; ".join(findings))
     decision = db.execute(
-        """SELECT d.state,a.inputs FROM decision d JOIN attempt a ON a.id=d.attempt_id
+        """SELECT d.state,a.inputs,a.id,json_extract(a.result,'$.fee_version') AS fee_version FROM decision d JOIN attempt a ON a.id=d.attempt_id
         WHERE json_extract(a.result,'$.market')=? AND a.asof<=? ORDER BY a.asof DESC, a.rowid DESC LIMIT 1""",
         (market, clock),
     ).fetchone()
@@ -95,6 +95,7 @@ def gate(db, market, event, book, clock, findings):
         or not fresh(book["seen"], clock, 30)
     ):
         raise ValueError("stale or mismatched depth")
+    return decision
 
 
 def place(
@@ -122,7 +123,12 @@ def place(
             if intent != old[0]:
                 raise ValueError("client id reused for different intent")
             return client_id
-        gate(db, m, cluster, book, clock, findings)
+        from .store import evidence
+        from .event_fees import terms
+        decision = gate(db, m, cluster, book, clock, findings)
+        version, current_mult, refs, risks = terms(evidence(db, clock), m, cluster, clock)
+        if risks or current_mult != mult or decision["fee_version"] != version:
+            raise ValueError("unapproved fee terms: " + ", ".join(risks or ["decision or multiplier mismatch"]))
         hold = reserve_for(qty, price, mult) if action == "buy" else Z
         if action == "sell":
             pending = total(
@@ -157,7 +163,26 @@ def place(
                 intent,
             ),
         )
+        db.execute("INSERT INTO order_terms VALUES(?,?,?,?)",
+                   (client_id,decision["id"],version,canonical(sorted(r["id"] for r in refs))))
     return client_id
+
+
+def remaining_terms(db, order, clock, rows):
+    """Called inside the order transaction before reserving further execution."""
+    from .event_fees import terms
+    version, mult, refs, risks = terms(rows, order["market"], order["cluster"], clock)
+    oid = order["id"]
+    binding = db.execute("SELECT * FROM order_terms WHERE order_id=?", (oid,)).fetchone()
+    sources = sorted(r["id"] for r in refs)
+    if risks or not binding or binding["fee_version"] != version:
+        reason = risks or ["fee version changed" if binding else "legacy intent missing fee binding"]
+        db.execute("UPDATE paper_order SET state='cancelled',reserve='0' WHERE id=?", (oid,))
+        db.execute("INSERT INTO fee_audit VALUES(?,?,?,?,?,?)",
+                   (digest(canonical([oid,"cancel"])),oid,clock,"cancel remainder",version,
+                    canonical(dict(reasons=reason,sources=sources,remaining=order["remaining"]))))
+        return None
+    return version, mult, sources
 
 
 def match(db, oid, book, clock, findings=()):
@@ -168,10 +193,16 @@ def match(db, oid, book, clock, findings=()):
         if order["state"] not in ("open", "partial"):
             return
         m, s = order["market"], order["side"]
-        gate(db, m, order["cluster"], book, clock, findings)
+        from .store import evidence
+        current = remaining_terms(db, order, clock, evidence(db, clock))
+        if not current:
+            return
+        version, mult, sources = current
+        decision = gate(db, m, order["cluster"], book, clock, findings)
+        if decision["fee_version"] != version:
+            raise ValueError("current decision has no matching fee version")
         buy = order["action"] == "buy"
         side = s if not buy else ("no" if s == "yes" else "yes")
-        mult = D(__import__("json").loads(order["intent"])[6])
         left, limit, carry = map(
             D, (order["remaining"], order["limit_px"], order["accumulator"])
         )
@@ -210,6 +241,10 @@ def match(db, oid, book, clock, findings=()):
                 "INSERT OR REPLACE INTO consumed VALUES(?,?,?,?)",
                 (token, side, bid, str(earlier + take)),
             )
+            db.execute("INSERT INTO fee_audit VALUES(?,?,?,?,?,?)",
+                       (journal_id,oid,clock,"fill",version,canonical(dict(
+                           sources=sources, decision=decision["id"], book=book["id"],
+                           multiplier=str(mult),fee=str(fees),quantity=str(take)))))
             left -= take
         state = (
             "filled"

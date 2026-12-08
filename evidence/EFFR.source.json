@@ -1,0 +1,8 @@
+{
+  "kind": "policy_reference",
+  "key": "EFFR",
+  "url": "https://fred.stlouisfed.org/data/EFFR",
+  "body": "{\"methodology\": \"https://www.newyorkfed.org/markets/reference-rates/effr\", \"percent_by_date\": {\"2024-09-17\": \"5.33\", \"2024-09-19\": \"4.83\", \"2024-11-06\": \"4.83\", \"2024-11-08\": \"4.58\", \"2024-12-17\": \"4.58\", \"2024-12-19\": \"4.33\", \"2025-01-28\": \"4.33\", \"2025-01-30\": \"4.33\"}, \"publisher\": \"Federal Reserve Bank of New York via FRED\"}",
+  "seen": "2026-12-08T04:53:48.763Z",
+  "representation": "Eight numeric observations in the current historical series. Original release vintages and release timestamps unobserved."
+}

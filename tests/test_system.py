@@ -37,18 +37,32 @@ class State(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
-    def leg(self):
+    def leg(self, first_depth="0.50"):
         body = {
             "orderbook_fp": {
                 "yes_dollars": [["0.4000", "20.00"]],
-                "no_dollars": [["0.5000", "0.50"], ["0.4900", "0.50"]],
+                "no_dollars": [["0.5000", first_depth], ["0.4900", "0.50"]],
             }
         }
         ingest(
             self.db, "book", "E-A", "fixture:book", canonical(body), T, "test fixture"
         )
         b = evidence(self.db, T)["book", "E-A"]
-        aid = record(self.db, "fixture only", T, [b], {"test": True}, {"market": "E-A"})
+        schedule = b"%PDF-fixture fee terms"
+        pinned = patch("quant.event_fees.GENERAL_SCHEDULE", digest(schedule))
+        pinned.start()
+        self.addCleanup(pinned.stop)
+        put(self.db,"governing_pdf","general","fixture:fee-schedule",schedule,T)
+        for kind,body in [
+            ("series",{"series":{"fee_type":"quadratic","fee_multiplier":1}}),
+            ("fees",{"series_fee_change_arr":[]}),("event_fees",{"cursor":"","event_fee_changes":[]}),
+            ("event",{"event":{"event_ticker":"E","series_ticker":"E","markets":[{"event_ticker":"E","ticker":"E-A"}]}}),
+        ]:
+            put(self.db,kind,"E","fixture:authority",canonical(body),T)
+        from quant.event_fees import terms
+        version,_,refs,risks=terms(evidence(self.db,T),"E-A","E",T)
+        self.assertEqual(risks,[])
+        aid = record(self.db,"fixture only",T,[b,*refs],{"test":True},{"market":"E-A","fee_version":version})
         self.db.execute("INSERT INTO decision VALUES(?,?,?)", (aid, "admitted", "[]"))
         return b
 
@@ -172,6 +186,38 @@ class State(unittest.TestCase):
         self.assertEqual(
             position(self.db, "E-A", "yes") + position(self.db, "E-A", "no"), 0
         )
+
+    def test_partial_order_cancels_on_repriced_terms_and_nav_quarantines_override(self):
+        from quant.portfolio import valuation
+        b = self.leg(first_depth=".01")
+        self.order(b,"partial",q="1.00",px=".50")
+        match(self.db,"partial",b,T)
+        before = list(map(tuple,self.db.execute("SELECT * FROM journal")))
+        self.assertEqual(position(self.db,"E-A","yes"),D(".01"))
+        self.assertEqual(D(before[0][6]),D(".0002"))
+        changed="2026-12-07T18:04:28.087Z"
+        put(self.db,"series","E","fixture:change",canonical({"series":{"fee_type":"quadratic","fee_multiplier":2}}),changed)
+        new_book=unpack(b)
+        new_book["orderbook_fp"]["no_dollars"]=[[".50","1.00"]]
+        ingest(self.db,"book","E-A","fixture:book",canonical(new_book),changed,"test fixture")
+        updated=evidence(self.db,changed)
+        b=updated["book","E-A"]
+        from quant.event_fees import terms
+        version,_,refs,risks=terms(updated,"E-A","E",changed)
+        self.assertFalse(risks)
+        later=record(self.db,"fixture only",changed,[b,*refs],{"test":True},{"market":"E-A","fee_version":version})
+        self.db.execute("INSERT INTO decision VALUES(?,?,?)",(later,"admitted","[]"))
+        match(self.db,"partial",b,changed)
+        match(self.db,"partial",b,changed)
+        self.assertEqual(list(map(tuple,self.db.execute("SELECT * FROM journal"))),before)
+        self.assertEqual(tuple(self.db.execute("SELECT state,remaining,reserve FROM paper_order").fetchone()),("cancelled","0.99","0"))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM fee_audit").fetchone()[0],2)
+        self.assertIsNotNone(valuation(self.db,changed)["marked_equity"])
+        last="2026-12-07T18:04:29.087Z"
+        put(self.db,"event_header","E","fixture:override",canonical({"event_ticker":"E","fee_multiplier_override":2}),last)
+        mark=valuation(self.db,last)
+        self.assertIsNone(mark["marked_equity"])
+        self.assertIn("override",mark["unpriced_legs"][0])
 
     def test_cash_cluster_stop_reopen_and_staleness(self):
         b = self.leg()

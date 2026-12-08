@@ -65,6 +65,10 @@ def connect(path):
     CREATE TABLE IF NOT EXISTS resolved(market TEXT PRIMARY KEY, value TEXT, evidence TEXT);
     CREATE TABLE IF NOT EXISTS paper_evaluation(id TEXT PRIMARY KEY, attempt_id TEXT REFERENCES attempt,
       market TEXT, receipt_id TEXT REFERENCES receipt, checked TEXT, outcome TEXT, reasons TEXT);
+    CREATE TABLE IF NOT EXISTS weather_cohort(id TEXT PRIMARY KEY,event TEXT,cutoff TEXT,sealed TEXT,payload TEXT);
+    CREATE INDEX IF NOT EXISTS weather_cohort_time ON weather_cohort(event,sealed);
+    CREATE TABLE IF NOT EXISTS order_terms(order_id TEXT PRIMARY KEY REFERENCES paper_order,decision_id TEXT REFERENCES decision(attempt_id),fee_version TEXT,sources TEXT);
+    CREATE TABLE IF NOT EXISTS fee_audit(id TEXT PRIMARY KEY,order_id TEXT REFERENCES paper_order,at TEXT,action TEXT,version TEXT,detail TEXT);
     CREATE TABLE IF NOT EXISTS requests(day TEXT, host TEXT, count INTEGER,
       PRIMARY KEY(day,host));
     """)
@@ -77,6 +81,9 @@ def connect(path):
         "decision",
         "generated",
         "paper_evaluation",
+        "weather_cohort",
+        "order_terms",
+        "fee_audit",
     ]:
         for action in ("UPDATE", "DELETE"):
             con.execute(

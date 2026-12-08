@@ -2,7 +2,7 @@
 set -eu
 cd "${0:A:h}"
 export PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
-workdir="${PQ_HOME:-$HOME/Library/Application Support/PersonalQuant}"
+workdir="$(python3 -m quant.operator_config)"
 mkdir -p "$workdir"
 python3 -m quant.bootstrap "$workdir/research.sqlite"
 python3 -m quant collect --db "$workdir/research.sqlite"

@@ -9,6 +9,17 @@ import Darwin
     }
     static func main() async throws {
         guard #available(macOS 26.0, *) else { try emit(["error":"Requires macOS 26 or newer"]); return }
+        guard let limit = Int(ProcessInfo.processInfo.environment["PQ_MODEL_CLIENT_LIMIT_BYTES"] ?? ""), limit > 0 else {
+            try emit(["error":"Missing client memory budget"]); return
+        }
+        let guardTimer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        guardTimer.schedule(deadline: .now(), repeating: .milliseconds(200))
+        guardTimer.setEventHandler {
+            var usage = rusage()
+            if getrusage(RUSAGE_SELF,&usage) == 0 && usage.ru_maxrss > limit { exit(75) }
+        }
+        guardTimer.resume()
+        defer { guardTimer.cancel() }
         let model = SystemLanguageModel.default
         guard case .available = model.availability else {
             try emit(["error":String(describing: model.availability)]); return

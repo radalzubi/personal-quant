@@ -1,0 +1,8 @@
+{
+  "kind": "policy_notice",
+  "key": "FOMC-2024-09-18",
+  "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm",
+  "body": "{\"baseline_observation\": \"2024-09-17\", \"dissent\": \"One member preferred a 25 bp cut to the adopted 50 bp cut.\", \"lower_pct\": \"4.75\", \"publication\": \"2024-09-18T18:00:00Z\", \"target_observation\": \"2024-09-19\", \"upper_pct\": \"5.00\"}",
+  "seen": "2026-12-08T04:53:48.763Z",
+  "representation": "Structured facts transcribed from Board press release and voting record; publication time from notice."
+}

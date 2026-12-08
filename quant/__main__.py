@@ -31,27 +31,22 @@ def main():
             "score",
         ],
     )
-    default = (
-        Path(
-            os.environ.get(
-                "PQ_HOME", Path.home() / "Library/Application Support/PersonalQuant"
-            )
-        )
-        / "research.sqlite"
-    )
-    parser.add_argument("--db", type=Path, default=default)
+    from .operator_config import settings
+    parser.add_argument("--db", type=Path, default=settings().database)
+    parser.add_argument("--refresh-books",action="store_true",help="request fresh weather and CPI books within existing quotas")
     parser.add_argument("--as-of")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
+    args.db = args.db.expanduser().resolve()
     db = connect(args.db)
     if args.command in ("collect", "replay", "dashboard", "serve", "desk", "score"):
         lock = (args.db.parent / "research.lock").open("a")
         fcntl.flock(lock, fcntl.LOCK_EX)
         seed(db)
         if args.command == "collect":
-            collector = Collector(db, os.environ.get("PQ_SEC_CONTACT"), os.environ.get("PQ_COLLECTION_JOB"))
+            collector = Collector(db, os.environ.get("PQ_SEC_CONTACT"), os.environ.get("PQ_COLLECTION_JOB"),args.refresh_books)
             print(json.dumps(collector.run(), indent=2))
         clock = (
             instant(args.as_of)
@@ -60,7 +55,7 @@ def main():
         )
         if args.command == "collect":
             clock = now()
-        results = run(db, clock)
+        results = run(db, clock, collector.captured_receipts if args.command=="collect" else ())
         if args.command == "collect":
             from .forward import submit_experiments
 
@@ -90,10 +85,11 @@ def main():
                     with urllib.request.build_opener(
                         urllib.request.ProxyHandler({})
                     ).open(origin + "/identity", timeout=1) as r:
-                        identity = r.read(32)
+                        identity = r.read(128)
                 except OSError:
                     identity = b""
-                if identity == b"PersonalQuant/2":
+                from .http_ui import ledger_identity
+                if identity == ledger_identity(args.db).encode():
                     if args.open:
                         webbrowser.open(origin)
                     return

@@ -105,7 +105,7 @@ class ContractTests(unittest.TestCase):
 
             def forecast(market, generated_at):
                 with patch("quant.store.now", return_value=generated_at):
-                    record(
+                    return record(
                         db,
                         "NYC weather",
                         before,
@@ -114,18 +114,24 @@ class ContractTests(unittest.TestCase):
                         {
                             "market": market["ticker"],
                             "probability": 0.25,
+                            "cohort_context": "fixture-1",
                             "midpoint": 0.5,
                         },
                     )
 
-            for m in markets[:-1]:
-                forecast(m, before)
-            forecast(markets[-1], after_written_cutoff)
+            from quant.cohorts import register
+            early = [forecast(m,before) for m in markets[:-1]]
+            late = forecast(markets[-1],after_written_cutoff)
+            with patch("quant.store.now", return_value=after_written_cutoff):
+                register(db,source,before,[*early,late],"fixture",[source["id"]])
             self.assertEqual(score(db, outcome)["settled_event_days"], 0)
-            forecast(markets[-1], before)
-            result = score(db, outcome)
-            self.assertEqual(result["settled_event_days"], 1)
-            self.assertAlmostEqual(result["market_brier"], 0.25)
+            last = forecast(markets[-1],before)
+            with patch("quant.store.now", return_value=before):
+                register(db,source,before,[*early,last],"fixture",[source["id"]])
+            result = score(db,outcome)
+            self.assertEqual(result["settled_event_days"],1)
+            self.assertIsNone(result["market_brier"])
+            self.assertEqual(result["archived_midpoint_diagnostic"]["brier"],.25)
             self.assertAlmostEqual(result["brier"], (0.75**2 + 5 * 0.25**2) / 6)
             db.close()
 

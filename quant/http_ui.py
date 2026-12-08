@@ -8,6 +8,11 @@ from .dashboard import html
 from .store import now
 
 
+def ledger_identity(path):
+    from .store import digest
+    return "PersonalQuant/3/" + digest(str(path.resolve()))
+
+
 def serve(db, port, launch):
     path = Path(db.execute("PRAGMA database_list").fetchone()[2])
     jobs.schema(db)
@@ -47,7 +52,7 @@ def serve(db, port, launch):
             if self.path == "/health":
                 return self.reply("ok")
             if self.path == "/identity":
-                return self.reply("PersonalQuant/2")
+                return self.reply(ledger_identity(path))
             if self.path != "/":
                 return self.send_error(404)
             self.reply(html(db, token), "text/html")

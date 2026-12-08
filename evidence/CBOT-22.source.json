@@ -1,0 +1,8 @@
+{
+  "kind": "instrument_reference",
+  "key": "CBOT-22",
+  "url": "https://www.cmegroup.com/content/dam/cmegroup/rulebook/CBOT/III/22.pdf",
+  "body": "{\"cash_settled\": true, \"chapter\": 22, \"index\": \"100 minus delivery month average EFFR\", \"instrument\": \"30-Day Federal Funds Futures\", \"source\": \"New York Fed\"}",
+  "seen": "2026-12-08T04:53:48.763Z",
+  "representation": "Structured instrument mapping from CBOT chapter 22, rules 22102 and 22103."
+}

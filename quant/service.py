@@ -17,7 +17,9 @@ def main():
     p.add_argument("action", choices=["install", "status", "remove", "prove"])
     a = p.parse_args()
     uid = "gui/" + str(os.getuid())
-    cfg = configuration()
+    from .operator_config import settings, persist
+    operator = settings()
+    cfg = configuration(operator)
     label = cfg["Label"]
     domain = uid + "/" + label
     if a.action == "prove":
@@ -90,15 +92,23 @@ def main():
         path.unlink()
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and plistlib.loads(path.read_bytes()) != cfg:
-        raise ValueError(
-            "another installation owns this label; inspect existing service first"
-        )
-    if launch("print", domain).returncode == 0:
+    previous = plistlib.loads(path.read_bytes()) if path.exists() else None
+    if previous and (previous.get("Label") != label or previous.get("WorkingDirectory") != str(ROOT)):
+        raise ValueError("another installation owns this service")
+    running = launch("print", domain).returncode == 0
+    if previous != cfg:
+        if running:
+            stopped = launch("bootout",domain)
+            if stopped.returncode:
+                raise RuntimeError(stopped.stderr)
+            running = False
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+            plistlib.dump(cfg,out)
+            replacement = Path(out.name)
+        os.replace(replacement,path)
+    persist(operator)
+    if running:
         return 0
-    if not path.exists():
-        with path.open("xb") as f:
-            plistlib.dump(cfg, f)
     r = launch("bootstrap", uid, str(path))
     print(r.stdout or r.stderr)
     return r.returncode

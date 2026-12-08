@@ -1,0 +1,8 @@
+{
+  "kind": "policy_notice",
+  "key": "FOMC-2025-01-29",
+  "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20250129a.htm",
+  "body": "{\"baseline_observation\": \"2025-01-28\", \"dissent\": \"No recorded vote against the decision.\", \"lower_pct\": \"4.25\", \"publication\": \"2025-01-29T19:00:00Z\", \"target_observation\": \"2025-01-30\", \"upper_pct\": \"4.50\"}",
+  "seen": "2026-12-08T04:53:48.763Z",
+  "representation": "Structured facts transcribed from Board press release and voting record; publication time from notice."
+}

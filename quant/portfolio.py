@@ -19,19 +19,16 @@ def valuation(db, clock):
         if qty <= 0:
             continue
         book = rows.get(("book", market))
-        series = rows.get(("series", market.split("-")[0]))
-        if (
-            not book
-            or not fresh(book["seen"], clock, 30)
-            or not series
-            or unpack(series)["series"].get("fee_type")
-            not in ("quadratic", "quadratic_with_maker_fees")
-        ):
-            missing.append(market + " " + side)
+        cluster = db.execute("SELECT cluster FROM paper_order WHERE market=? LIMIT 1",(market,)).fetchone()
+        from .event_fees import terms
+        _, mult, _, reasons = terms(rows,market,cluster[0] if cluster else "",clock)
+        if not book or not fresh(book["seen"], clock, 30):
+            reasons.append("current liquidation depth missing")
+        if reasons:
+            missing.append(market + " " + side + ": " + ", ".join(reasons))
             continue
         left = qty
         carry = D(0)
-        mult = D(str(unpack(series)["series"]["fee_multiplier"]))
         for p, v in levels(unpack(book), side, False):
             fill = min(left, v)
             cost, carry = fee(p, fill, mult, carry, buy=False)

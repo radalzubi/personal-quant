@@ -11,6 +11,8 @@ from .books import levels
 
 API = "https://external-api.kalshi.com/trade-api/v2"
 ALLOWED = {
+    "www.federalreserve.gov": r"/newsevents/pressreleases/monetary(?:20240918|20241107|20241218|20250129)a\.htm",
+    "fred.stlouisfed.org": r"/graph/fredgraph\.csv",
     "external-api.kalshi.com": r"/trade-api/v2/(?:series(?:/fee_changes|/[A-Z0-9]+)?|events(?:/fee_changes|/[A-Z0-9.-]+)?|markets(?:/[A-Z0-9.-]+(?:/orderbook)?)?|historical/(?:cutoff|markets))",
     "assets.kalshi.com": r"/contract_terms/(?:GLOBALTEMPERATURE|CPI|TSAW|PAYROLLS|CRICKETMATCHWIN|FOOTBALLGAMEWIN|TENNISMATCHWINNER)\.pdf",
     "kalshi.com": r"/docs/kalshi-fee-schedule\.pdf",
@@ -40,6 +42,13 @@ def validate_url(url):
 
 
 def parse(kind, key, body):
+    if kind == "policy_statement":
+        from .policy_notice import decode_statement
+        return decode_statement(key,body)["publication"]
+    if kind == "effr_csv":
+        from .policy_notice import decode_rates
+        decode_rates(body)
+        return None
     if kind == "bls_bulletin":
         from .bulletin import extract
 
@@ -59,6 +68,11 @@ def parse(kind, key, body):
             raise ValueError("empty document")
         return None
     obj = json.loads(body)
+    if kind == "policy_notice":
+        from decimal import Decimal
+        if not key.startswith("FOMC-") or key[5:] != obj["publication"][:10] or not Decimal(obj["lower_pct"]) < Decimal(obj["upper_pct"]):
+            raise ValueError("invalid policy notice")
+        return instant(obj["publication"])
     if kind == "energy_observation":
         from datetime import date
         if obj["unit"] not in ("US population-weighted heating degree days","million cubic feet") or not obj["months"]:
@@ -189,6 +203,11 @@ def ingest(db, kind, key, url, body, seen, representation, job_id=None):
                 SELECT id,? FROM job WHERE id=? AND kind='refresh' AND state='running'""", (rid, job_id))
             if not linked.rowcount and not db.execute("SELECT 1 FROM job_receipt WHERE job_id=? AND receipt_id=?", (job_id,rid)).fetchone():
                 raise ValueError("capture has no owning refresh job")
+        if kind in ("policy_statement","effr_csv"):
+            from .policy_notice import decode_statement,decode_rates
+            result=decode_statement(key,body) if kind=="policy_statement" else decode_rates(body)
+            put(db,"policy_notice" if kind=="policy_statement" else "policy_reference",key,url,
+                json.dumps(dict(result,raw_receipt=rid),sort_keys=True),seen,valid,"extraction from archived HTTP body")
         if kind == "bls_bulletin":
             from .bulletin import extract
 
@@ -263,11 +282,14 @@ def seed(db):
 
 
 class Collector:
-    def __init__(self, db, contact=None, job_id=None):
+    def __init__(self, db, contact=None, job_id=None, refresh_books=False):
+        self.refresh_books = refresh_books
         self.job_id = job_id
         self.captured_receipts = set()
         self.db = db
-        self.contact = contact
+        from .operator_config import settings
+        self.contact = settings().contact if contact is None else contact
+        self.lane = None
         self.count = 0
         self.started = time.monotonic()
         self.previous = {}
@@ -300,6 +322,8 @@ class Collector:
             ).fetchone()
             if count and count[0] >= 240:
                 raise ValueError("daily host request budget reached")
+            from .collection_plan import before_request
+            before_request(self.db,day,host,self.lane)
             self.db.execute(
                 "INSERT INTO requests VALUES(?,?,1) ON CONFLICT(day,host) DO UPDATE SET count=count+1",
                 (day, host),
@@ -352,15 +376,23 @@ class Collector:
         db = self.db
         results = {}
 
-        def task(name, op):
-            try:
-                outcome = op()
-                results[name] = outcome if isinstance(outcome, str) else "completed"
-            except (ValueError, OSError, KeyError, RuntimeError) as exc:
-                reason = type(exc).__name__ + " " + str(exc)[:180]
-                db.execute("INSERT INTO incident VALUES(?,?,?)", (now(), name, reason))
-                results[name] = reason
-
+        from .collection_plan import Task, choose, VENUE, elapsed
+        from .eligibility import weather_times
+        from .store import evidence, unpack
+        from urllib.parse import urlsplit
+        clock = now()
+        tasks = []
+        known = evidence(db,clock,"event")
+        job = db.execute("SELECT key FROM job WHERE id=?",(self.job_id,)).fetchone() if self.job_id else None
+        force_books = self.refresh_books or bool(job and "/after-gap/" in job[0])
+        near = set()
+        for r in known.values():
+            ev = unpack(r)["event"]
+            for m in ev["markets"]:
+                if m["status"] == "active":
+                    close = weather_times(m)["conservative_close"] if ev.get("series_ticker")=="KXHIGHNY" else instant(m["close_time"])
+                    if 0 <= elapsed(clock,close) <= 5400:
+                        near.add(ev.get("series_ticker"))
         seen_events = {}
 
         def read_event(key):
@@ -370,20 +402,28 @@ class Collector:
             return seen_events[key]
 
         from .lifecycle import due_weather
-        for key in due_weather(db, now()):
-            task("NYC close follow-up/" + key, lambda: read_event(key))
+        pending = set(due_weather(db,clock))
+        for (_,key),r in known.items():
+            if any(m["status"] not in ("finalized","settled") and instant(m["close_time"]) <= clock
+                   for m in unpack(r)["event"]["markets"]):
+                pending.add(key)
+        for key in pending:
+            tasks.append(Task("follow-up/"+key, VENUE,1,3600,"lifecycle",1,lambda key=key: read_event(key)))
 
         def weather_market():
             from datetime import datetime
 
             events, complete = self.pages(
                 "events",
-                {"series_ticker": "KXHIGHNY", "status": "open", "limit": "100"},
+                {"series_ticker": "KXHIGHNY", "status": "open", "limit": "100"}, 2,
             )
             if not complete:
                 raise ValueError("discovery incomplete")
+            from .rules import NY
+            local_day = datetime.fromisoformat(clock).astimezone(NY).date()
+            tradable_dates = [e for e in events if datetime.strptime(e["event_ticker"].split("-")[1], "%y%b%d").date() >= local_day]
             for event in sorted(
-                events,
+                tradable_dates,
                 key=lambda e: datetime.strptime(
                     e["event_ticker"].split("-")[1], "%y%b%d"
                 ),
@@ -391,7 +431,10 @@ class Collector:
                 key = event["event_ticker"]
                 raw = read_event(key)
                 self.get("event_fees", key, API+"/events/fee_changes?"+urlencode({"event_ticker":key}))
-                for m in json.loads(raw)["event"]["markets"][:8]:
+                markets = json.loads(raw)["event"]["markets"]
+                if len(markets) != 6:
+                    raise ValueError("unexpected weather universe; six-book cohort unavailable")
+                for m in markets:
                     ticker = m["ticker"]
                     self.get(
                         "book", ticker, API + "/markets/" + quote(ticker) + "/orderbook"
@@ -453,14 +496,17 @@ class Collector:
                 "SELECT MAX(seen) FROM receipt WHERE kind='governing_pdf' AND name=?",
                 (doc["key"],),
             ).fetchone()[0]
-            if not last or not fresh(last, now(), 86400):
+            if not last or not fresh(last, clock, 72000):
                 jobs.append(("governing_pdf", doc["key"], doc["url"]))
-        for kind, key, url in jobs:
-            task(
-                kind + "/" + key,
-                lambda: self.get(kind, key, url),
-            )
-        task("event and books", weather_market)
+        intervals = {"series":43200,"fees":43200,"cutoff":86400,"governing_pdf":72000,
+                     "obs":3600,"forecast":3600,"macro":21600,"bls_bulletin":3600,
+                     "crypto":21600,"filing":21600,"gdelt":21600}
+        for kind,key,url in jobs:
+            tasks.append(Task(kind+"/"+key,urlsplit(url).hostname,1,intervals[kind],"reference",
+                              2 if kind in ("obs","forecast") else 3,
+                              lambda kind=kind,key=key,url=url:self.get(kind,key,url)))
+        urgent = "KXHIGHNY" in near
+        tasks.append(Task("event and books",VENUE,10,0 if force_books else 1800 if urgent else 14400,"weather",0 if urgent or force_books else 2,weather_market))
 
         def macro_market():
             from .store import evidence
@@ -500,22 +546,13 @@ class Collector:
                     API + "/markets/" + quote(ticker) + "/orderbook?depth=10",
                 )
 
-        task("CPI event and books", macro_market)
+        urgent = "KXCPI" in near
+        tasks.append(Task("CPI event and books",VENUE,10,0 if force_books else 1800 if urgent or force_books else 21600,"cpi",0 if urgent or force_books else 2,macro_market))
 
         def settlements():
             from .store import evidence, unpack
             from .paper import settle
 
-            outstanding = []
-            for (_, key), r in evidence(db, now(), "event").items():
-                markets = unpack(r)["event"]["markets"]
-                if any(
-                    m["status"] != "finalized" and m["close_time"] < now()
-                    for m in markets
-                ):
-                    outstanding.append(key)
-            for key in sorted(outstanding)[:2]:
-                read_event(key)
             reconciled = 0
             for (_, key), r in evidence(db, now(), "event").items():
                 for m in unpack(r)["event"]["markets"]:
@@ -532,9 +569,26 @@ class Collector:
                     if v is not None:
                         settle(db, m["ticker"], v, r["id"])
                         reconciled += 1
-            return f"{min(len(outstanding), 2)} event refreshes, {reconciled} paper market reconciliations"
+            return f"{reconciled} paper market reconciliations"
 
-        task("settlement follow-up", settlements)
         for kind,endpoint in (("spot_pair","AssetPairs?pair=XBTUSD"),("spot_book","Depth?pair=XBTUSD&count=3")):
-            task(kind+"/XBTUSD",lambda: self.get(kind,"XBTUSD","https://api.kraken.com/0/public/"+endpoint))
+            url="https://api.kraken.com/0/public/"+endpoint
+            tasks.append(Task(kind+"/XBTUSD","api.kraken.com",1,43200 if kind=="spot_pair" else 3600,
+                              "reference",2,lambda kind=kind,url=url:self.get(kind,"XBTUSD",url)))
+        selected,deferred = choose(db,clock,tasks,32-self.count)
+        results.update(deferred)
+        for task in selected:
+            self.lane = task.lane
+            db.execute("INSERT INTO poll_task VALUES(?,?,0) ON CONFLICT(name) DO UPDATE SET attempted=excluded.attempted,success=0",
+                       (task.name,clock))
+            try:
+                outcome = task.action()
+                results[task.name] = outcome if isinstance(outcome,str) else "completed"
+                db.execute("UPDATE poll_task SET success=1 WHERE name=? AND attempted=?",(task.name,clock))
+            except (ValueError,OSError,KeyError,RuntimeError) as exc:
+                reason = type(exc).__name__ + " " + str(exc)[:180]
+                db.execute("INSERT INTO incident VALUES(?,?,?)",(now(),task.name,reason))
+                results[task.name] = reason
+        self.lane = None
+        results["settlement follow-up"] = settlements()
         return results

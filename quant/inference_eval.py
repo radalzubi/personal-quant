@@ -11,7 +11,7 @@ def lexical(case):
     if case["task"] == "number":
         m = re.search(r"closes at ([0-9:]+ [AP]M ET)", t)
     elif case["task"] == "entity":
-        m = re.search(r"taken from ([^.]+)", t)
+        m = re.search(r"(?:taken from |according to )([^.,]+)", t)
     else:
         m = None
     return {"value": m[1] if m else "", "span": m[1] if m else ""}
@@ -51,8 +51,9 @@ def grade(case, output):
     }
 
 
-def run(out, enable):
-    cases = json.loads((ROOT / "docs/Inference-Cases.json").read_text())
+def run(out, enable, cases=None, retain_answers=False):
+    if cases is None:
+        cases = json.loads((ROOT / "docs/Inference-Cases.json").read_text())
     machine = profile()
     records = []
     prompts = []
@@ -118,6 +119,7 @@ def run(out, enable):
                     raise RuntimeError(compiled.stderr[-400:])
                 actual = subprocess.run(
                     [str(exe)],
+                    env=dict(os.environ, PQ_MODEL_CLIENT_LIMIT_BYTES=str(machine["inference_budget_gib"]*1024**3)),
                     input=json.dumps(prompts),
                     capture_output=True,
                     text=True,
@@ -133,6 +135,8 @@ def run(out, enable):
                 for c, row in zip(cases, records):
                     a = by_id.get(c["id"], {})
                     row["model"] = grade(c, a.get("text"))
+                    if retain_answers and a.get("text"):
+                        row["response"] = a["text"][:2048]
                     row["metrics"] = {
                         k: v for k, v in a.items() if k not in ("text", "id")
                     }
@@ -159,7 +163,7 @@ def run(out, enable):
     result["deterministic_scores"] = scores([r["deterministic"] for r in records])
     result["model_scores"] = scores([r["model"] for r in records if "model" in r and "error" not in r])
     result["interpretation"] = (
-        "Eight small labeled fixtures. OS model weights and accelerator-service peak memory are not exposed. Client RSS and build identity are available where generation succeeds. This score cannot promote a model."
+        "Limited labeled extraction cases. OS model weights and accelerator-service peak memory are not exposed. Client RSS and build identity are available where generation succeeds. This score cannot promote a model."
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")

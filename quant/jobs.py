@@ -301,6 +301,8 @@ def execute(path):
                         str(path),
                     ]
                 )
+                if kind == "refresh" and row["key"].startswith(("manual/books/","UI/refresh/")):
+                    args.append("--refresh-books")
                 limits = profile()
                 if shutil.disk_usage(path.parent).free < limits["min_free_gib"] * 1024**3:
                     raise ValueError("low disk: work deferred")
@@ -315,6 +317,8 @@ def execute(path):
                     ).fetchone()
                 ):
                     state = "degraded"
+                elif kind == "refresh" and not db.execute("SELECT 1 FROM job_receipt WHERE job_id=?",(row["id"],)).fetchone():
+                    state = "deferred"
             except (OSError, ValueError, subprocess.TimeoutExpired) as e:
                 state = "failed"
                 detail = str(e)[:350]
@@ -405,20 +409,13 @@ def main():
             "cancel",
         ),
     )
-    p.add_argument(
-        "--db",
-        type=Path,
-        default=Path(
-            os.environ.get(
-                "PQ_HOME", Path.home() / "Library/Application Support/PersonalQuant"
-            )
-        )
-        / "research.sqlite",
-    )
+    from .operator_config import settings
+    p.add_argument("--db",type=Path,default=settings().database)
     p.add_argument("--id", type=int)
     p.add_argument("--cycles", type=int, help="stop the foreground supervisor after this many ticks")
     p.add_argument("--replay-interval", type=int, help="offline research-only supervisor cadence in seconds")
     a = p.parse_args()
+    a.db = a.db.expanduser().resolve()
     if a.action == "schedule-proof":
         print(json.dumps(prove_supervisor(), indent=2))
         return

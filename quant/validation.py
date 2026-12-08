@@ -67,107 +67,169 @@ def paired_interval(blocks):
 
 def score(db, clock):
     from .paper import fresh
-    from .rules import NY, target_date
-    from datetime import time
+    from .eligibility import weather_times
     from .store import instant
 
+    clock = instant(clock)
     events = list(evidence(db, clock, "event").values())
-    blocks, attempt_ids = {}, []
-    comparisons = {
-        k: []
-        for k in (
-            "station_base_rate",
-            "market_aware_scenario",
-            "timely_midpoint",
-            "timely_model",
-        )
-    }
-    eligible_finalized = 0
-    for r in events:
-        event = unpack(r)["event"]
+    paired, archived, model_losses, cohorts = {}, {}, [], []
+    auxiliary = {"station_base_rate": [], "market_aware_scenario": []}
+    finalized = 0
+    for source in events:
+        event = unpack(source)["event"]
         markets = event["markets"]
+        outcomes = {m["ticker"]: int(m.get("result") == "yes") for m in markets}
         if (
             event["series_ticker"] != "KXHIGHNY"
-            or len({m["ticker"] for m in markets}) != 6
+            or len(outcomes) != 6
             or len(markets) != 6
-            or sum(m.get("result") == "yes" for m in markets) != 1
+            or sum(outcomes.values()) != 1
             or any(
                 m["status"] != "finalized" or m.get("result") not in ("yes", "no")
                 for m in markets
             )
         ):
             continue
-        eligible_finalized += 1
-        entries, ids = [], []
-        auxiliary = {k: [] for k in comparisons}
-        for m in markets:
-            deadline = instant(m["close_time"])
-            if "11:59 PM local time" in m["early_close_condition"]:
-                written = datetime.combine(target_date(m), time(23, 59), NY)
-                deadline = min(deadline, instant(written.isoformat()))
-            a = db.execute(
-                """SELECT a.*,g.timestamp AS generated_at FROM attempt a JOIN generated g ON a.id=g.attempt_id
-                WHERE a.program='NYC weather' AND json_extract(a.result,'$.market')=?
-                AND a.asof<? AND g.timestamp<? AND json_type(a.result,'$.probability') IS NOT NULL
-                AND json_type(a.result,'$.midpoint') IS NOT NULL
-                ORDER BY g.timestamp,a.rowid LIMIT 1""",
-                (m["ticker"], deadline, min(r["seen"], deadline)),
-            ).fetchone()
-            if not a:
-                break
-            f = json.loads(a["result"])
-            y = int(m["result"] == "yes")
-            p, q = [min(1 - 1e-9, max(1e-9, f[k])) for k in ("probability", "midpoint")]
-            entries.append(
-                (
-                    (p - y) ** 2,
-                    (q - y) ** 2,
-                    -log(p if y else 1 - p),
-                    -log(q if y else 1 - q),
-                )
-            )
-            if f.get("quote_seen") and fresh(f["quote_seen"], a["generated_at"], 30):
-                f["timely_midpoint"] = q
-                f["timely_model"] = p
-            for label in comparisons:
-                if isinstance(f.get(label), (int, float)):
-                    auxiliary[label].append((f[label] - y) ** 2)
-            ids.append(a["id"])
-        if len(entries) == len(markets):
-            blocks[event["event_ticker"]] = entries
-            attempt_ids.extend(ids)
-            for label, values in auxiliary.items():
-                if len(values) == len(markets):
-                    comparisons[label].append(mean(values))
-    result = {
-        "state": "insufficient"
-        if len(blocks) < 50
-        else "evaluation pending independent review",
-        "settled_event_days": len(blocks),
-        "observed_complete_binary_settlements": eligible_finalized,
-        "missing_preclose_forecast_days": eligible_finalized - len(blocks),
-        "comparison_policy": "Model and timely midpoint require all six books to be within 30 seconds of generation. Other midpoint scores use the archived decision cutoff.",
-        "matched_baselines": {
-            k: {"complete_days": len(v), "brier": mean(v) if v else None}
-            for k, v in comparisons.items()
-        },
-        "paired_model_minus_market_block_interval": paired_interval(blocks),
-        "review_threshold": "50 complete station-days triggers review only; independence, calibration and economics require separate evidence.",
-        "reasons": [
-            "Only complete six-strike event-days with all forecasts generated before the earliest documented close and first observation of settlement. One weight per day."
-        ],
-    }
-    if blocks:
-        for i, label in enumerate(
-            ("brier", "market_brier", "log_loss", "market_log_loss")
+        finalized += 1
+        target = event["event_ticker"]
+        first_result = db.execute(
+            """SELECT min(r.seen) FROM receipt r JOIN blob b USING(hash),
+             json_each(CAST(b.data AS TEXT),'$.event.markets') m WHERE r.kind='event' AND r.name=?
+             AND r.seen<=? AND json_extract(m.value,'$.result') IN ('yes','no')""",
+            (target, clock),
+        ).fetchone()[0]
+        stop = min(
+            first_result or source["seen"],
+            *(weather_times(m)["conservative_close"] for m in markets),
+        )
+        for row in db.execute(
+            "SELECT * FROM weather_cohort WHERE event=? AND sealed<? AND cutoff<? ORDER BY sealed,id",
+            (target, stop, stop),
         ):
-            result[label] = mean(mean(v[i] for v in group) for group in blocks.values())
+            cohort = json.loads(row["payload"])
+            if (
+                not cohort.get("collection_receipts")
+                or row["sealed"] >= cohort["earliest_close"]
+                or row["sealed"] < row["cutoff"]
+            ):
+                continue
+            preds = {}
+            for member in cohort["members"]:
+                if not row["cutoff"] <= member["timestamp"] <= row["sealed"]:
+                    break
+                a = db.execute(
+                    "SELECT result FROM attempt WHERE id=?", (member["id"],)
+                ).fetchone()
+                f = json.loads(a[0])
+                p = f.get("probability")
+                if not isinstance(p, (int, float)) or not 0 <= p <= 1:
+                    break
+                preds[member["market"]] = f, member
+            if preds.keys() != outcomes.keys():
+                continue
+            cohorts.append(row["id"])
+            day, quotes, timely = [], [], True
+            controls = {key: [] for key in auxiliary}
+            for ticker, (f, member) in preds.items():
+                y = outcomes[ticker]
+                p = f["probability"]
+                day.append(((p - y) ** 2, -log(max(1e-9, p if y else 1 - p))))
+                q = f.get("midpoint")
+                if isinstance(q, (int, float)) and 0 <= q <= 1:
+                    quotes.append(
+                        (
+                            (p - y) ** 2,
+                            (q - y) ** 2,
+                            -log(max(1e-9, p if y else 1 - p)),
+                            -log(max(1e-9, q if y else 1 - q)),
+                        )
+                    )
+                stamp = f.get("quote_seen")
+                bound = (
+                    stamp
+                    and db.execute(
+                        """SELECT b.data FROM receipt JOIN blob b USING(hash) WHERE kind='book' AND name=? AND seen=?
+                    AND id IN (SELECT value FROM json_each(?))""",
+                        (ticker, stamp, member["inputs"]),
+                    ).fetchone()
+                )
+                if bound and fresh(stamp, row["sealed"], 30):
+                    from .books import levels
+
+                    book_data = json.loads(bound[0])
+                    bids, asks = (
+                        levels(book_data, "yes", False),
+                        levels(book_data, "yes", True),
+                    )
+                    timely = (
+                        timely
+                        and bool(bids and asks)
+                        and q == float((bids[0][0] + asks[0][0]) / 2)
+                    )
+                else:
+                    timely = False
+                for k in controls:
+                    if isinstance(f.get(k), (int, float)):
+                        controls[k].append((f[k] - y) ** 2)
+            model_losses.append(day)
+            if len(quotes) == 6:
+                archived[target] = quotes
+                if timely:
+                    paired[target] = quotes
+            for k, v in controls.items():
+                if len(v) == 6:
+                    auxiliary[k].append(mean(v))
+            break
+
+    def metric(groups, index):
+        return (
+            mean(mean(r[index] for r in group) for group in groups) if groups else None
+        )
+
+    result = dict(
+        state="insufficient"
+        if len(paired) < 50
+        else "evaluation pending independent review",
+        settled_event_days=len(model_losses),
+        observed_complete_binary_settlements=finalized,
+        missing_preclose_forecast_days=finalized - len(model_losses),
+        brier=metric(model_losses, 0),
+        log_loss=metric(model_losses, 1),
+        market_brier=metric(paired.values(), 1),
+        market_log_loss=metric(paired.values(), 3),
+        archived_midpoint_diagnostic={
+            "days": len(archived),
+            "brier": metric(archived.values(), 1),
+        },
+        timely_paired_events=sorted(paired),
+        scored_cohort_ids=cohorts,
+        paired_model_minus_market_brier=mean(
+            mean(r[0] - r[1] for r in g) for g in paired.values()
+        )
+        if paired
+        else None,
+        paired_model_minus_market_block_interval=paired_interval(paired),
+        comparison_policy="First registered complete forecast per station-day before settlement and close. All six bound books must be within 30 seconds of the cohort seal for paired comparisons.",
+        review_threshold="Fifty matched event-days triggers review of dependence, calibration and economics.",
+        reasons=[
+            "Unregistered legacy forecasts are retained for audit. They cannot establish a prospective decision cohort."
+        ],
+    )
+    result["matched_baselines"] = {
+        k: {"complete_days": len(v), "brier": mean(v) if v else None}
+        for k, v in auxiliary.items()
+    }
+    for k, i in (("timely_model", 0), ("timely_midpoint", 1)):
+        result["matched_baselines"][k] = {
+            "complete_days": len(paired),
+            "brier": metric(paired.values(), i),
+        }
     record(
         db,
         "Forward weather validation",
         clock,
         events,
-        {"minimum_events": 50, "scored_attempt_ids": sorted(attempt_ids)},
+        {"minimum_events": 50, "cohorts": cohorts},
         result,
     )
     return result

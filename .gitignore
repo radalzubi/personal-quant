@@ -24,3 +24,7 @@ evidence/*.source.json
 !evidence/USDL-*.source.json
 !evidence/eia_*.source.json
 .local-run/
+
+!evidence/FOMC-*.source.json
+!evidence/EFFR.source.json
+!evidence/CBOT-22.source.json

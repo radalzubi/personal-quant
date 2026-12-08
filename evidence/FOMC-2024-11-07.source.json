@@ -1,0 +1,8 @@
+{
+  "kind": "policy_notice",
+  "key": "FOMC-2024-11-07",
+  "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20241107a.htm",
+  "body": "{\"baseline_observation\": \"2024-11-06\", \"dissent\": \"No recorded vote against the decision.\", \"lower_pct\": \"4.50\", \"publication\": \"2024-11-07T19:00:00Z\", \"target_observation\": \"2024-11-08\", \"upper_pct\": \"4.75\"}",
+  "seen": "2026-12-08T04:53:48.763Z",
+  "representation": "Structured facts transcribed from Board press release and voting record; publication time from notice."
+}

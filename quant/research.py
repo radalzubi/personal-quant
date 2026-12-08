@@ -28,7 +28,7 @@ def prob(lo, hi, mu, sigma):
     )
 
 
-def weather(db, asof, rows, event_row):
+def weather(db, asof, rows, event_row, captured_receipts=()):
     ev = unpack(event_row)["event"]
     if ev.get("series_ticker") != "KXHIGHNY":
         return []
@@ -53,6 +53,8 @@ def weather(db, asof, rows, event_row):
     ]
     context.extend(governing)
     base = [event_row] + context
+    from .store import digest
+    cohort_context = digest(canonical([ev_id, asof, POLICY, sorted(r["id"] for r in rows.values())]))
     results = []
     for m in ev["markets"]:
         ticker = m["ticker"]
@@ -61,6 +63,7 @@ def weather(db, asof, rows, event_row):
         row = {
             "market": ticker,
             "event": ev_id,
+            "cohort_context": cohort_context,
             "title": m["title"],
             "close": m["close_time"],
             "latest_expiry": m["latest_expiration_time"],
@@ -79,7 +82,11 @@ def weather(db, asof, rows, event_row):
         from .event_fees import resolve
         override, fee_receipts, veto = resolve(rows,m,asof)
         row["event_fee_override"]=override
-        inputs.extend(fee_receipts)
+        from .event_fees import terms
+        version, _, authority, risks = terms(rows,ticker,ev_id,asof)
+        row["fee_version"] = version
+        inputs.extend(fee_receipts + authority)
+        veto.extend(risks)
         try:
             lo, hi = bounds(m)
             f = unpack(rows[keys[1]])["properties"]
@@ -198,13 +205,19 @@ def weather(db, asof, rows, event_row):
         row["reasons"] = list(dict.fromkeys(veto))
         row["paper"] = "vetoed" if veto else "experimental paper"
         ident = record(
-            db, "NYC weather", asof, inputs, {**POLICY, "ticker": ticker}, row
+            db, "NYC weather", asof, inputs, {**POLICY, "ticker": ticker, "cohort_context": cohort_context}, row
         )
         db.execute(
             "INSERT OR IGNORE INTO decision VALUES(?,?,?)",
             (ident, "vetoed" if veto else "admitted", canonical(veto)),
         )
         results.append((ident, row))
+    from .cohorts import register
+    relevant = [event_row, *[r for k,r in rows.items() if k in (("forecast","CLINYC"),("obs","KNYC"))
+                            or k[0]=="book" and k[1] in {m["ticker"] for m in ev["markets"]}]]
+    captured = sorted(r["id"] for r in relevant if r["id"] in captured_receipts and r["representation"]=="HTTP body")
+    if captured:
+        register(db, event_row, asof, [aid for aid, _ in results], POLICY, captured)
     return results
 
 
@@ -434,14 +447,14 @@ def controls(db, clock, rows):
         )
 
 
-def run(db, clock):
+def run(db, clock, captured_receipts=()):
     rows = evidence(db, clock)
     weather_rows = []
     for (kind, key), event in rows.items():
         if kind == "event" and unpack(event)["event"]["series_ticker"] == "KXHIGHNY" and any(
             m["status"] == "active" for m in unpack(event)["event"]["markets"]
         ):
-            weather_rows.extend(weather(db, clock, rows, event))
+            weather_rows.extend(weather(db, clock, rows, event,captured_receipts))
             basket(db, clock, rows, event)
     controls(db, clock, rows)
     from .energy import study as energy_study
@@ -475,6 +488,8 @@ def run(db, clock):
     from .settlement import register
 
     register(db, clock)
+    from .policy_notice import study as policy_study
+    policy_study(db,clock,rows)
     from .observatory import report
 
     report(db, clock)

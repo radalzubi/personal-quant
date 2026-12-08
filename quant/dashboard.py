@@ -234,10 +234,10 @@ def html(db, token=None):
             [
                 (k.replace("_", " "), v)
                 for k, v in r.items()
-                if k not in ("state", "reasons", "observations", "conditional_payoffs")
+                if k not in ("state", "reasons", "observations", "conditional_payoffs", "cases")
             ],
         )
-        for field in ("observations", "conditional_payoffs"):
+        for field in ("observations", "conditional_payoffs", "cases"):
             samples = r.get(field, [])
             if samples and isinstance(samples[0], dict):
                 keys = list(samples[0])

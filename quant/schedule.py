@@ -4,10 +4,14 @@ import plistlib, sys
 from .store import ROOT
 
 
-def configuration():
+from .operator_config import settings
+
+
+def configuration(operator=None):
+    operator = operator or settings()
     return {
         "Label": "local.personalquant.collect",
-        "ProgramArguments": [sys.executable, "-m", "quant.jobs", "tick"],
+        "ProgramArguments": [sys.executable, "-m", "quant.jobs", "tick", "--db", str(operator.database)],
         "WorkingDirectory": str(ROOT),
         "StartInterval": 300,
         "RunAtLoad": True,
@@ -15,6 +19,8 @@ def configuration():
         "LowPriorityIO": True,
         "ThrottleInterval": 60,
         "EnvironmentVariables": {
+            "PQ_HOME": str(operator.home),
+            "PQ_SEC_CONTACT": operator.contact,
             "OMP_NUM_THREADS": "2",
             "OPENBLAS_NUM_THREADS": "2",
             "PYTHONDONTWRITEBYTECODE": "1",
