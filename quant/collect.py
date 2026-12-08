@@ -17,7 +17,7 @@ ALLOWED = {
     "assets.kalshi.com": r"/contract_terms/(?:GLOBALTEMPERATURE|CPI|TSAW|PAYROLLS|CRICKETMATCHWIN|FOOTBALLGAMEWIN|TENNISMATCHWINNER)\.pdf",
     "kalshi.com": r"/docs/kalshi-fee-schedule\.pdf",
     "api.weather.gov": r"/(?:stations/KNYC/observations/latest|gridpoints/OKX/34,45/forecast)",
-    "www.bls.gov": r"/news.release/cpi\.nr0\.htm",
+    "www.bls.gov": r"/(?:news\.release/cpi\.nr0\.htm|schedule/news_release/cpi\.htm)",
     "api.bls.gov": r"/publicAPI/v2/timeseries/data/CUUR0000SA0",
     "api.kraken.com": r"/0/public/(?:OHLC|Depth|AssetPairs)",
     "data.sec.gov": r"/submissions/CIK0000320193.json",
@@ -42,6 +42,10 @@ def validate_url(url):
 
 
 def parse(kind, key, body):
+    if kind == "bls_calendar":
+        from .release_watch import calendar_from_html
+        calendar_from_html(body)
+        return None
     if kind == "policy_statement":
         from .policy_notice import decode_statement
         return decode_statement(key,body)["publication"]
@@ -68,6 +72,10 @@ def parse(kind, key, body):
             raise ValueError("empty document")
         return None
     obj = json.loads(body)
+    if kind == "cpi_calendar":
+        from .release_watch import validate_calendar
+        validate_calendar(obj["events"])
+        return None
     if kind == "policy_notice":
         from decimal import Decimal
         if not key.startswith("FOMC-") or key[5:] != obj["publication"][:10] or not Decimal(obj["lower_pct"]) < Decimal(obj["upper_pct"]):
@@ -203,6 +211,10 @@ def ingest(db, kind, key, url, body, seen, representation, job_id=None):
                 SELECT id,? FROM job WHERE id=? AND kind='refresh' AND state='running'""", (rid, job_id))
             if not linked.rowcount and not db.execute("SELECT 1 FROM job_receipt WHERE job_id=? AND receipt_id=?", (job_id,rid)).fetchone():
                 raise ValueError("capture has no owning refresh job")
+        if kind == "bls_calendar":
+            from .release_watch import calendar_from_html
+            fields={"events":calendar_from_html(body),"raw_receipt":rid}
+            put(db,"cpi_calendar","CPI",url,json.dumps(fields,sort_keys=True),seen,representation="monthly schedule extracted from archived HTTP body")
         if kind in ("policy_statement","effr_csv"):
             from .policy_notice import decode_statement,decode_rates
             result=decode_statement(key,body) if kind=="policy_statement" else decode_rates(body)
@@ -440,7 +452,10 @@ class Collector:
                         "book", ticker, API + "/markets/" + quote(ticker) + "/orderbook"
                     )
 
+        from .release_watch import CALENDAR, near_release
+        bls_due=near_release(db,clock)
         jobs = [
+            ("bls_calendar","CPI",CALENDAR),
             ("series", "KXHIGHNY", API + "/series/KXHIGHNY"),
             (
                 "fees",
@@ -499,11 +514,11 @@ class Collector:
             if not last or not fresh(last, clock, 72000):
                 jobs.append(("governing_pdf", doc["key"], doc["url"]))
         intervals = {"series":43200,"fees":43200,"cutoff":86400,"governing_pdf":72000,
-                     "obs":3600,"forecast":3600,"macro":21600,"bls_bulletin":3600,
+                     "obs":3600,"forecast":3600,"macro":21600,"bls_bulletin":300 if bls_due else 3600,"bls_calendar":21600,
                      "crypto":21600,"filing":21600,"gdelt":21600}
         for kind,key,url in jobs:
             tasks.append(Task(kind+"/"+key,urlsplit(url).hostname,1,intervals[kind],"reference",
-                              2 if kind in ("obs","forecast") else 3,
+                              0 if kind=="bls_bulletin" and bls_due else 2 if kind in ("obs","forecast") else 3,
                               lambda kind=kind,key=key,url=url:self.get(kind,key,url)))
         urgent = "KXHIGHNY" in near
         tasks.append(Task("event and books",VENUE,10,0 if force_books else 1800 if urgent else 14400,"weather",0 if urgent or force_books else 2,weather_market))
@@ -530,14 +545,8 @@ class Collector:
             root = API + "/events/" + quote(key) + "?with_nested_markets=true"
             raw = self.get("event", key, root)
             self.get("event_fees",key,API+"/events/fee_changes?"+urlencode({"event_ticker":key}))
-            candidates = [
-                m
-                for m in json.loads(raw)["event"]["markets"]
-                if m.get("strike_type") == "greater" and m["status"] == "active"
-            ]
-            for m in sorted(
-                candidates, key=lambda m: abs(float(m["floor_strike"]) - 0.2)
-            )[:3]:
+            from .macro_score import monitored_markets
+            for m in monitored_markets(json.loads(raw)["event"]):
                 ticker = m["ticker"]
                 self.get("macro_market", ticker, API + "/markets/" + quote(ticker))
                 self.get(

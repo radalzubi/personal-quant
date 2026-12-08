@@ -29,18 +29,53 @@ def main():
             "stop",
             "status",
             "score",
+            "freeze-cpi",
+            "cpi-status",
+            "cpi-proof",
+            "mark-paper",
         ],
     )
     from .operator_config import settings
     parser.add_argument("--db", type=Path, default=settings().database)
     parser.add_argument("--refresh-books",action="store_true",help="request fresh weather and CPI books within existing quotas")
     parser.add_argument("--as-of")
+    parser.add_argument("--period", help="CPI reference month, YYYY-MM, for cpi-proof")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
     args.db = args.db.expanduser().resolve()
+    if args.command in ("collect","freeze-cpi","mark-paper") and args.as_of:
+        parser.error("--as-of applies only to historical reads and replay")
     db = connect(args.db)
+    if args.command == "mark-paper":
+        from .portfolio import snapshot
+        try:
+            print(json.dumps(snapshot(db),indent=2))
+        finally:
+            db.close()
+        return
+    if args.command == "cpi-proof":
+        from .release_watch import checked_proof
+        if not args.period or not args.out:
+            parser.error("cpi-proof requires --period and --out")
+        try:
+            args.out.write_bytes(checked_proof(db,args.period).encode())
+        finally:
+            db.close()
+        return
+    if args.command in ("freeze-cpi","cpi-status"):
+        from .release_watch import freeze, report
+        try:
+            seed(db)
+            result=freeze(db) if args.command=="freeze-cpi" else report(db,args.as_of or now())
+            output=json.dumps(result,indent=2)
+            if args.out:
+                args.out.write_text(output+"\n")
+            print(output)
+        finally:
+            db.close()
+        return
     if args.command in ("collect", "replay", "dashboard", "serve", "desk", "score"):
         lock = (args.db.parent / "research.lock").open("a")
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -48,6 +83,8 @@ def main():
         if args.command == "collect":
             collector = Collector(db, os.environ.get("PQ_SEC_CONTACT"), os.environ.get("PQ_COLLECTION_JOB"),args.refresh_books)
             print(json.dumps(collector.run(), indent=2))
+            from .release_watch import freeze
+            print(json.dumps(freeze(db)))
         clock = (
             instant(args.as_of)
             if args.as_of
@@ -60,6 +97,8 @@ def main():
             from .forward import submit_experiments
 
             submit_experiments(db, results, clock, collector.captured_receipts)
+            from .portfolio import snapshot
+            snapshot(db)
         from .validation import score
 
         score(db, clock)

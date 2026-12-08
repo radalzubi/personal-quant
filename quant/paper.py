@@ -185,6 +185,19 @@ def remaining_terms(db, order, clock, rows):
     return version, mult, sources
 
 
+def remaining_depth(db, market, side, buy, book):
+    """Share the same resting-liquidity accounting for matching and liquidation."""
+    resting = ("no" if side == "yes" else "yes") if buy else side
+    token = digest(market)
+    for price, displayed in levels(unpack(book), side, buy):
+        bid = str((1 - price if buy else price).normalize())
+        row = db.execute("SELECT qty FROM consumed WHERE book=? AND side=? AND price=?",
+                         (token,resting,bid)).fetchone()
+        used = D(row[0]) if row else Z
+        if displayed > used:
+            yield price, displayed-used, token, resting, bid, used
+
+
 def match(db, oid, book, clock, findings=()):
     with atomic(db):
         order = db.execute("SELECT * FROM paper_order WHERE id=?", (oid,)).fetchone()
@@ -202,24 +215,13 @@ def match(db, oid, book, clock, findings=()):
         if decision["fee_version"] != version:
             raise ValueError("current decision has no matching fee version")
         buy = order["action"] == "buy"
-        side = s if not buy else ("no" if s == "yes" else "yes")
         left, limit, carry = map(
             D, (order["remaining"], order["limit_px"], order["accumulator"])
         )
-        for p, qty in levels(unpack(book), s, buy):
+        for p, available, token, side, bid, earlier in remaining_depth(db,m,s,buy,book):
             if (buy and p > limit) or (not buy and p < limit) or left == 0:
                 break
-            bid = str((1 - p if buy else p).normalize())
-            # Same response bytes cannot replenish the same standing liquidity.
-            token = digest(m)
-            used = db.execute(
-                "SELECT qty FROM consumed WHERE book=? AND side=? AND price=?",
-                (token, side, bid),
-            ).fetchone()
-            earlier = D(used[0]) if used else Z
-            take = min(qty - earlier, left)
-            if take <= 0:
-                continue
+            take = min(available, left)
             fees, carry = fee(p, take, mult, carry, buy=buy)
             cash = p * take * (-1 if buy else 1) - fees
             journal_id = digest(canonical([oid, book["id"], bid, str(left)]))

@@ -118,6 +118,8 @@ class FixtureHTTP:
                 "status": "REQUEST_SUCCEEDED",
                 "Results": {"series": [{"seriesID": "CUUR0000SA0"}]},
             }
+        elif url.hostname == "www.bls.gov" and path.startswith("/schedule/"):
+            return BytesIO(b"<table><tr><th>Reference Month</th><th>Release Date</th><th>Release Time</th></tr><tr><td>November 2026</td><td>Dec. 10, 2026</td><td>08:30 AM</td></tr></table>")
         elif url.hostname == "www.bls.gov":
             return BytesIO(
                 b"8:30 a.m. (ET) Friday, November 13, 2026 USDL-26-9999 CONSUMER PRICE INDEX - OCTOBER 2026 The Consumer Price Index for All Urban Consumers (CPI-U) rose 0.1 percent on a seasonally adjusted basis."

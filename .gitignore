@@ -28,3 +28,4 @@ evidence/*.source.json
 !evidence/FOMC-*.source.json
 !evidence/EFFR.source.json
 !evidence/CBOT-22.source.json
+!evidence/BLS-CPI-calendar-*.source.json

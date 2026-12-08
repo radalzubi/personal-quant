@@ -9,9 +9,11 @@ def initialize(dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with (dest.parent / "research.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if dest.exists():
-            return
         src = ROOT / "report/personal_quant.sqlite"
+        if dest.exists():
+            from .release_watch import upgrade_operator
+            upgrade_operator(dest, src)
+            return
         with tempfile.TemporaryDirectory(dir=dest.parent) as d:
             tmp = Path(d) / "state.db"
             target = connect(tmp)

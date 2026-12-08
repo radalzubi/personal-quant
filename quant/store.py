@@ -65,6 +65,9 @@ def connect(path):
     CREATE TABLE IF NOT EXISTS resolved(market TEXT PRIMARY KEY, value TEXT, evidence TEXT);
     CREATE TABLE IF NOT EXISTS paper_evaluation(id TEXT PRIMARY KEY, attempt_id TEXT REFERENCES attempt,
       market TEXT, receipt_id TEXT REFERENCES receipt, checked TEXT, outcome TEXT, reasons TEXT);
+    CREATE TABLE IF NOT EXISTS paper_equity_mark(id TEXT PRIMARY KEY,checked TEXT NOT NULL,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS cpi_market_cohort(event TEXT PRIMARY KEY,cutoff TEXT NOT NULL,sealed TEXT NOT NULL,commitment TEXT UNIQUE NOT NULL,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS cpi_registration(period TEXT PRIMARY KEY,attempt_id TEXT UNIQUE REFERENCES attempt(id),sealed TEXT NOT NULL,commitment TEXT UNIQUE NOT NULL,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS weather_cohort(id TEXT PRIMARY KEY,event TEXT,cutoff TEXT,sealed TEXT,payload TEXT);
     CREATE INDEX IF NOT EXISTS weather_cohort_time ON weather_cohort(event,sealed);
     CREATE TABLE IF NOT EXISTS order_terms(order_id TEXT PRIMARY KEY REFERENCES paper_order,decision_id TEXT REFERENCES decision(attempt_id),fee_version TEXT,sources TEXT);
@@ -81,6 +84,9 @@ def connect(path):
         "decision",
         "generated",
         "paper_evaluation",
+        "cpi_registration",
+        "cpi_market_cohort",
+        "paper_equity_mark",
         "weather_cohort",
         "order_terms",
         "fee_audit",
@@ -183,3 +189,17 @@ def check(db):
     ).fetchone()
     if orphans:
         raise ValueError("experiment refers to missing evidence")
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "cpi_registration" in tables:
+        from .release_watch import checked_proof
+        for (period,) in db.execute("SELECT period FROM cpi_registration"):
+            checked_proof(db, period)
+    if "cpi_market_cohort" in tables:
+        for event, cutoff, sealed, commitment, payload in db.execute("SELECT * FROM cpi_market_cohort"):
+            fields = json.loads(payload)
+            if digest(payload) != commitment or (event, cutoff, sealed) != (fields["event"], fields["cutoff"], fields["sealed"]):
+                raise ValueError("CPI market cohort integrity failure")
+    if "paper_equity_mark" in tables:
+        for key,clock,payload in db.execute("SELECT id,checked,payload FROM paper_equity_mark"):
+            if digest(canonical([clock,payload])) != key:
+                raise ValueError("paper equity mark digest mismatch")

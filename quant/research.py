@@ -467,7 +467,10 @@ def run(db, clock, captured_receipts=()):
     run_study(db, clock, rows)
     from .catalog import study as settlement_study
     settlement_study(db, clock, rows)
-    weather_rows.extend(macro_evaluate(db, clock, rows))
+    macro_forecasts = macro_evaluate(db, clock, rows)
+    from .macro_score import register as register_cpi
+    register_cpi(db, clock, rows, macro_forecasts, captured_receipts)
+    weather_rows.extend(macro_forecasts)
     from .history import evaluate
 
     evaluate(db, clock, rows)

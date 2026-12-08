@@ -57,7 +57,7 @@ def evaluate(db, clock, rows):
     from .bulletin import original_headlines
 
     names = {name for k, name in rows if k == "cpi_release"}
-    rs = list(original_headlines(db, clock, names).values())
+    rs = list(original_headlines(db, clock, names, official_only=True).values())
     monthly = sorted(
         (month_number(x["period"]), float(x["pct"]), r) for r in rs for x in [unpack(r)]
     )

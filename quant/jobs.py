@@ -69,6 +69,9 @@ def profile():
 def cadence(db, ts):
     from .eligibility import weather_times
 
+    from .release_watch import near_release
+    if near_release(db, instant(ts.isoformat())):
+        return 300
     close = []
     for (k, _), r in evidence(db, instant(ts.isoformat())).items():
         if k == "event":
@@ -333,7 +336,7 @@ def execute(path):
 
 def diagnostics():
     report = {}
-    for host in ("external-api.kalshi.com", "data.sec.gov", "api.weather.gov"):
+    for host in ("external-api.kalshi.com", "www.bls.gov", "data.sec.gov", "api.weather.gov"):
         try:
             socket.getaddrinfo(host, 443)
             report[host] = "DNS resolved"

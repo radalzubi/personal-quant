@@ -116,6 +116,13 @@ def html(db, token=None):
             ("Available paper cash", f"${free:,.2f}"),
         ]
     )
+    from .release_watch import report as release_report
+    from .store import now
+    release_track = release_report(db,now())
+    for forecast in release_track["observations"]:
+        if forecast["state"] == "awaiting first release":
+            today += "<p>Next registered CPI release " + esc(forecast["scheduled"]) + " (UTC). Forecast " + esc(f'{forecast["forecast_pp"]:+.3f}%') + ".</p>"
+            break
     today += "<p>Eligible paper opportunities " + str(sum(r["paper"]=="experimental paper" for _,r in opportunities)) + " of " + str(len(opportunities)) + " observed contracts.</p>"
     if opportunities:
         today += "<h2>Contract deadlines</h2>" + table(["Event", "Earliest documented trading cutoff (UTC)"], sorted({
@@ -219,6 +226,14 @@ def html(db, token=None):
             + "</details>"
         )
     research = "<h1>Research</h1><p class=lead>Experiments and negative results</p>"
+    if release_track["observations"]:
+        research += "<h2>Registered CPI forecasts</h2>" + table(
+            ["CPI month", "Registered (UTC)", "Scheduled (UTC)", "Forecast (pp)", "Baseline (pp)", "Observed (pp)", "Evaluation"],
+            [(r["period"],r["registered"],r["scheduled"],f'{r["forecast_pp"]:.3f}',f'{r["baseline_pp"]:.3f}',
+              r.get("actual_pp","Pending"),r["state"]) for r in release_track["observations"]])
+        if release_track["mean_losses"]:
+            research += table(["Method","Mean absolute error (pp)","Threshold Brier","CRPS (pp)"],
+                              [(k,v["absolute_error_pp"],v["brier"],v["crps_pp"]) for k,v in release_track["mean_losses"].items()])
     for a, r in attempts:
         if a["program"] == "NYC weather":
             continue
@@ -325,6 +340,12 @@ def html(db, token=None):
             ]
         ],
     )
+    from .portfolio import drawdown
+    marks = drawdown(db,now())
+    if marks["priced_marks"] or marks["unpriced_marks"]:
+        portfolio += table(["Priced observations", "Unpriced observations", "Largest observed drawdown (%)"],
+                           [[marks["priced_marks"],marks["unpriced_marks"],marks["max_observed_drawdown_pct"] or "Unavailable"]])
+        portfolio += "<p>Drawdown uses recorded liquidation values. Losses between observations are unmeasured.</p>"
     portfolio += "<h2>Cash movements</h2>" + table(
         ["Market", "Side", "Quantity", "Cash change", "Fee", "Reason"],
         db.execute(

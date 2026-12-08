@@ -37,10 +37,10 @@ class State(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
-    def leg(self, first_depth="0.50"):
+    def leg(self, first_depth="0.50", bid_depth="20.00"):
         body = {
             "orderbook_fp": {
-                "yes_dollars": [["0.4000", "20.00"]],
+                "yes_dollars": [["0.4000", bid_depth]],
                 "no_dollars": [["0.5000", first_depth], ["0.4900", "0.50"]],
             }
         }
@@ -134,6 +134,33 @@ class State(unittest.TestCase):
         )
         with self.assertRaises(sqlite3.IntegrityError):
             j.execute("delete from receipt")
+
+    def test_snapshot_uses_remaining_bid_depth_and_skips_unpriced_drawdowns(self):
+        from quant.portfolio import snapshot, drawdown
+        from quant.store import instant
+        book = self.leg("1.00",bid_depth="1.00")
+        clock = instant(T)
+        with patch("quant.store.now",return_value=clock):
+            flat = snapshot(self.db)
+            self.assertEqual(D(flat["marked_equity"]), START)
+            self.order(book,"first")
+            match(self.db,"first",book,T)
+            marked = snapshot(self.db)
+            self.assertLess(D(marked["marked_equity"]),START)
+            self.assertEqual(snapshot(self.db)["id"],marked["id"])
+            self.order(book,"opposite",side="no",q="1.00",px="0.60")
+            match(self.db,"opposite",book,T)
+            depleted = snapshot(self.db)
+            self.assertIsNone(depleted["marked_equity"])
+            self.assertTrue(any("yes: insufficient remaining bid depth" in x for x in depleted["unpriced_legs"]))
+            self.assertEqual(depleted["fill_count"],2)
+            self.assertEqual(D(depleted["gross_turnover_usd"]),D("1.10"))
+            self.assertGreater(D(depleted["cumulative_fill_fees"]),0)
+            stats = drawdown(self.db,clock)
+            self.assertEqual((stats["priced_marks"],stats["unpriced_marks"]),(2,1))
+            self.assertEqual(D(stats["max_observed_drawdown_pct"]),100*(START-D(marked["marked_equity"]))/START)
+            self.assertIn(book["id"],depleted["valuation_receipts"])
+            check(self.db)
 
     def test_atomic_partial_retry_stop_and_settlement(self):
         b = self.leg()
